@@ -1,78 +1,58 @@
-import telebot
-import requests
-import json
-import yt_dlp
-import os
+from pyrogram import Client, filters
+from pyrogram import idle
+from pytgcalls import PyTgCalls
+from pytgcalls.types.input_stream import AudioPiped
+from yt_dlp import YoutubeDL
 
-BOT_TOKEN = "8963348856:AAENxAsN8RVAOasGpLGDMDIl8QeS0AFgLek"
-GROQ_API_KEY = "GROQ_API_KEY"
+API_ID = 34416912
+API_HASH = "7a54c15ce0a03b4757191ecc89f29a26"
+BOT_TOKEN = "YOUR_BOT_TOKEN"
 
-bot = telebot.TeleBot(BOT_TOKEN)
+app = Client(
+    "musicbot",
+    api_id=API_ID,
+    api_hash=API_HASH,
+    bot_token=BOT_TOKEN
+)
 
-@bot.message_handler(func=lambda message: True)
-def reply(message):
+call_py = PyTgCalls(app)
 
-    url = "https://api.groq.com/openai/v1/chat/completions"
-
-    headers = {
-        "Authorization": f"Bearer {GROQ_API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-    data = {
-        "model": "llama-3.3-70b-versatile",
-        "messages": [
-            {
-                "role": "user",
-                "content": message.text
-            }
-        ]
-    }
-
-    try:
-        response = requests.post(url, headers=headers, json=data)
-
-        result = response.json()
-
-        text = result["choices"][0]["message"]["content"]
-
-        bot.reply_to(message, text)
-
-    except Exception as e:
-        bot.reply_to(message, f"في مشكلة 😭\n{e}")
-
-print("Groq Bot Running 🔥")
-
-@bot.message_handler(func=lambda message: message.text.startswith("/play"))
-def play_song(message):
-
-    query = message.text.replace("/play", "").strip()
-
-    if not query:
-        bot.reply_to(message, "اكتب اسم الأغنية بعد /play 😭")
+@app.on_message(filters.command(["play", "تشغيل"]))
+async def play(_, message):
+    if len(message.command) < 2:
+        await message.reply("اكتب اسم الغنية بعد الامر 🎵")
         return
 
-    bot.reply_to(message, f"جاري تشغيل {query} 🎶🔥")
+    query = " ".join(message.command[1:])
+
+    msg = await message.reply("🔍 جاري البحث...")
 
     ydl_opts = {
-        'format': 'bestaudio/best',
-        'outtmpl': 'song.%(ext)s',
-        'quiet': True,
-        'noplaylist': True
+        "format": "bestaudio",
+        "noplaylist": True,
+        "quiet": True,
     }
 
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    with YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(f"ytsearch:{query}", download=False)
+        url = info["entries"][0]["url"]
+        title = info["entries"][0]["title"]
 
-            info = ydl.extract_info(f"ytsearch:{query}", download=True)
+    vc = message.chat.id
 
-            file_name = ydl.prepare_filename(info['entries'][0])
+    await call_py.join_group_call(
+        vc,
+        AudioPiped(url)
+    )
 
-            bot.send_audio(message.chat.id, audio=open(file_name, 'rb'))
+    await msg.edit(f"🎶 شغال الآن:\n{title}")
 
-            os.remove(file_name)
+@app.on_message(filters.command("stop"))
+async def stop(_, message):
+    await call_py.leave_group_call(message.chat.id)
+    await message.reply("⏹️ تم إيقاف التشغيل")
 
-    except Exception as e:
-        bot.reply_to(message, f"في مشكلة 😭\n{e}")
-
-bot.infinity_polling()
+app.start()
+call_py.start()
+print("Music Bot Running 🔥")
+idle()
